@@ -1,0 +1,20 @@
+{
+  "broker": "sim",
+  "mode": "paper",
+  "symbols": ["005930", "000660", "035420"],
+  "interval_sec": 60,
+  "dry_run": false,
+  "strategy": {
+    "short_window": 5,
+    "long_window": 20,
+    "rsi_period": 14,
+    "rsi_overbought": 70
+  },
+  "risk": {
+    "max_position_krw": 1000000,
+    "stop_loss_pct": 0.05,
+    "take_profit_pct": 0.10,
+    "daily_loss_limit_krw": 300000,
+    "max_orders_per_day": 20
+  }
+}

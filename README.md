@@ -23,9 +23,9 @@
 ```bash
 cp config.example.json config.json
 
-# 1) 백테스트 (합성 데이터 또는 CSV), 전략 3개 비교
-python -m autotrader backtest --compare
-python -m autotrader backtest --csv samsung.csv --strategy bollinger
+# 1) 실제 과거 데이터(네이버 금융, 약 3년치) 받아서 전략 3개 비교
+python -m autotrader fetch 005930 000660 035420 --days 750
+python -m autotrader backtest --compare --csv data/*.csv
 
 # 2) 가상 브로커로 실행 + 대시보드 (브라우저에서 http://127.0.0.1:8000)
 python -m autotrader run --ignore-hours --interval 1 --steps 300 --dashboard 8000
@@ -61,6 +61,17 @@ python -m autotrader run --ignore-hours --interval 1 --steps 300 --dashboard 800
 
 모든 전략에 손절·익절·일일 손실 한도가 공통으로 적용됩니다.
 `breakout`은 15:10에 `symbols`에 있는 종목을 **전부** 팔기 때문에, 직접 장기 보유 중인 종목은 `symbols`에 넣지 마세요.
+
+## 백테스트 결과 읽는 법
+
+```
+[bollinger] 투입금 대비 +51.37% (단순보유 -20.96%) | 전체 계좌 +5.14% | 매도 18회, 승률 56% | 최대낙폭 1.86%
+```
+
+- **투입금 대비**: 한 번에 `max_position_krw`(기본 100만 원)만 투자하므로, 그 금액 기준 수익률. 단순보유와 비교할 때 이 값을 보세요.
+  매번 같은 금액을 다시 채워 넣기 때문에 손실이 -100%를 넘을 수도 있습니다.
+- **전체 계좌**: 1,000만 원 계좌 전체 기준 수익률.
+- 수수료 0.015%와 매도 시 거래세 0.18%를 반영합니다. 시장가 주문에서 생기는 슬리피지는 반영하지 않으므로 실제로는 더 나쁠 수 있습니다.
 
 ## 체결 확인
 

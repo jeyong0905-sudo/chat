@@ -25,16 +25,22 @@ class BacktestResult:
     wins: int
     max_drawdown: float
     buy_hold_return: float
+    invested: float = 0.0  # 한 번에 투입되는 최대 금액 (종목당 한도)
 
     @property
     def total_return(self) -> float:
         return self.end_value / self.start_cash - 1
 
+    @property
+    def return_on_invested(self) -> float:
+        """종목당 한도만큼만 투자하므로, 단순보유와 비교하려면 투입금 대비 수익률을 본다."""
+        return (self.end_value - self.start_cash) / self.invested if self.invested else 0.0
+
     def summary(self) -> str:
         win_rate = self.wins / self.trades if self.trades else 0
-        return (f"[{self.strategy}] 최종 평가액 {self.end_value:,.0f}원 | 수익률 "
-                f"{self.total_return:+.2%} (단순보유 {self.buy_hold_return:+.2%}) | 매도 "
-                f"{self.trades}회, 승률 {win_rate:.0%} | 최대낙폭 {self.max_drawdown:.2%}")
+        return (f"[{self.strategy:9}] 투입금 대비 {self.return_on_invested:+8.2%} "
+                f"(단순보유 {self.buy_hold_return:+8.2%}) | 전체 계좌 {self.total_return:+6.2%} | "
+                f"매도 {self.trades:3}회, 승률 {win_rate:3.0%} | 최대낙폭 {self.max_drawdown:.2%}")
 
 
 def _num(v: str) -> float:
@@ -139,4 +145,5 @@ def backtest(data: list[Bar] | list[float], cfg: Config, cash: float = 10_000_00
 
     end_value = cash + (pos.qty * bars[-1].close if pos else 0)
     bh = bars[-1].close / bars[first].close - 1 if len(bars) > first else 0.0
-    return BacktestResult(strat.name, start, end_value, trades, wins, mdd, bh)
+    return BacktestResult(strat.name, start, end_value, trades, wins, mdd, bh,
+                          invested=min(cfg.risk.max_position_krw, start))

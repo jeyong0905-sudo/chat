@@ -5,3 +5,4 @@ config.json
 .kis_token.json
 trades.csv
 .env
+data/

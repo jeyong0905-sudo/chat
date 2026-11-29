@@ -207,3 +207,21 @@ def test_dashboard_token(tmp_path):
         assert req(base + "/api/status", headers={"X-Token": "s3cret"})[0] == 200
     finally:
         srv.shutdown()
+
+
+def test_parse_naver_xml_euckr():
+    from autotrader.data import parse_naver_xml
+    raw = ('<?xml version="1.0" encoding="EUC-KR" ?><protocol>'
+           '<chartdata symbol="005930" name="삼성전자" count="2">'
+           '<item data="20261126|172900|176700|170700|171500|13966982" />'
+           '<item data="20261127|171200|179900|169000|179500|14293472" />'
+           '</chartdata></protocol>').encode("euc-kr")
+    name, bars = parse_naver_xml(raw)
+    assert name == "삼성전자" and len(bars) == 2
+    assert bars[-1] == Bar("2026-11-27", 171200, 179900, 169000, 179500)
+
+
+def test_return_on_invested():
+    res = backtest(synthetic_bars(300), Config())
+    assert res.invested == 1_000_000
+    assert abs(res.return_on_invested - (res.end_value - 10_000_000) / 1_000_000) < 1e-9

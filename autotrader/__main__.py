@@ -1,6 +1,7 @@
 """사용법:
   python -m autotrader run [--config config.json] [--steps N] [--ignore-hours] [--dashboard 8000]
-  python -m autotrader backtest [--csv data.csv] [--strategy NAME | --compare]
+  python -m autotrader fetch 005930 000660 [--days 750] [--out data]
+  python -m autotrader backtest [--csv a.csv b.csv] [--strategy NAME | --compare]
   python -m autotrader balance
 """
 from __future__ import annotations
@@ -36,12 +37,17 @@ def main(argv: list[str] | None = None) -> int:
                    help="mode=real 일 때 반드시 필요")
 
     b = sub.add_parser("backtest", help="백테스트")
-    b.add_argument("--csv", help="date,open,high,low,close CSV (없으면 합성 데이터)")
+    b.add_argument("--csv", nargs="+", help="date,open,high,low,close CSV (없으면 합성 데이터)")
     b.add_argument("--strategy", choices=list(STRATEGIES), help="전략 덮어쓰기")
     b.add_argument("--compare", action="store_true", help="모든 전략 비교")
     b.add_argument("--cash", type=float, default=10_000_000)
 
     sub.add_parser("balance", help="잔고 조회")
+
+    f = sub.add_parser("fetch", help="과거 일봉 CSV 다운로드 (네이버 금융)")
+    f.add_argument("symbols", nargs="+", help="종목코드 6자리")
+    f.add_argument("--days", type=int, default=750, help="영업일 수 (기본 750 ≈ 3년)")
+    f.add_argument("--out", default="data", help="저장 폴더")
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
@@ -50,12 +56,23 @@ def main(argv: list[str] | None = None) -> int:
     if getattr(args, "strategy", None):
         cfg.strategy = dataclasses.replace(cfg.strategy, name=args.strategy)
 
+    if args.cmd == "fetch":
+        from .data import fetch_daily, save_bars
+        for sym in args.symbols:
+            name, bars = fetch_daily(sym, args.days)
+            path = os.path.join(args.out, f"{sym}.csv")
+            save_bars(bars, path)
+            print(f"{sym} {name}: {len(bars)}일 ({bars[0].date} ~ {bars[-1].date}) → {path}")
+        return 0
+
     if args.cmd == "backtest":
-        bars = load_bars(args.csv) if args.csv else synthetic_bars()
+        datasets = [(p, load_bars(p)) for p in args.csv] if args.csv else [("합성 데이터", synthetic_bars())]
         names = list(STRATEGIES) if args.compare else [cfg.strategy.name]
-        for name in names:
-            c = dataclasses.replace(cfg, strategy=dataclasses.replace(cfg.strategy, name=name))
-            print(backtest(bars, c, args.cash).summary())
+        for label, bars in datasets:
+            print(f"== {label} ({bars[0].date} ~ {bars[-1].date}, {len(bars)}일)")
+            for name in names:
+                c = dataclasses.replace(cfg, strategy=dataclasses.replace(cfg.strategy, name=name))
+                print("  " + backtest(bars, c, args.cash).summary())
         return 0
 
     broker = make_broker(cfg)

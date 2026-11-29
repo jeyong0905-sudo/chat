@@ -7,15 +7,17 @@ TR ID는 증권사 정책에 따라 바뀔 수 있으니 API 포털에서 최신
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 import time
+from dataclasses import replace
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .base import Broker, OrderResult, Position
+from .base import Bar, Broker, OrderResult, Position
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +33,7 @@ TR = {
     "buy": ("TTTC0012U", "VTTC0012U"),
     "sell": ("TTTC0011U", "VTTC0011U"),
     "balance": ("TTTC8434R", "VTTC8434R"),
+    "ccld": ("TTTC0081R", "VTTC0081R"),  # 주식일별주문체결조회(3개월 이내)
 }
 
 
@@ -128,14 +131,20 @@ class KISBroker(Broker):
                          params={"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol})
         return float(res["output"]["stck_prpr"])
 
-    def get_daily_closes(self, symbol: str, count: int) -> list[float]:
-        # 최근 30영업일까지 반환됨 (최신이 앞)
+    def get_daily_bars(self, symbol: str, count: int) -> list[Bar]:
+        # 최근 30영업일까지 반환됨 (최신이 앞, 장중이면 오늘 봉 포함)
         res = self._call("GET", "/uapi/domestic-stock/v1/quotations/inquire-daily-price", "daily",
                          params={"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol,
                                  "FID_PERIOD_DIV_CODE": "D", "FID_ORG_ADJ_PRC": "0"})
-        rows = [r for r in res.get("output", []) if r.get("stck_clpr")]
-        closes = [float(r["stck_clpr"]) for r in reversed(rows)]
-        return closes[-count:]
+        bars = []
+        for r in reversed(res.get("output", [])):
+            if not r.get("stck_clpr"):
+                continue
+            d = r.get("stck_bsop_date", "")
+            bars.append(Bar(f"{d[:4]}-{d[4:6]}-{d[6:]}" if len(d) == 8 else d,
+                            float(r["stck_oprc"]), float(r["stck_hgpr"]),
+                            float(r["stck_lwpr"]), float(r["stck_clpr"])))
+        return bars[-count:]
 
     def _balance(self) -> dict:
         return self._call("GET", "/uapi/domestic-stock/v1/trading/inquire-balance", "balance",
@@ -169,6 +178,42 @@ class KISBroker(Broker):
             return OrderResult(False, symbol, side, qty, price, message=str(e))
         odno = (res.get("output") or {}).get("ODNO", "")
         return OrderResult(True, symbol, side, qty, price, order_id=odno, message=res.get("msg1", ""))
+
+    def _order_rows(self, odno: str) -> list[dict]:
+        today = dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y%m%d")
+        res = self._call("GET", "/uapi/domestic-stock/v1/trading/inquire-daily-ccld", "ccld",
+                         params={"CANO": self.cano, "ACNT_PRDT_CD": self.acnt_prdt_cd,
+                                 "INQR_STRT_DT": today, "INQR_END_DT": today,
+                                 "SLL_BUY_DVSN_CD": "00", "INQR_DVSN": "00", "PDNO": "",
+                                 "CCLD_DVSN": "00", "ORD_GNO_BRNO": "", "ODNO": odno,
+                                 "INQR_DVSN_3": "00", "INQR_DVSN_1": "", "EXCG_ID_DVSN_CD": "KRX",
+                                 "CTX_AREA_FK100": "", "CTX_AREA_NK100": ""})
+        return res.get("output1", []) or []
+
+    def wait_fill(self, res: OrderResult, timeout: float = 10.0) -> OrderResult:
+        if not res.ok:
+            return replace(res, status="rejected")
+        if not res.order_id:
+            return res
+        deadline = time.time() + timeout
+        filled, avg = 0, 0.0
+        while True:
+            try:
+                rows = self._order_rows(res.order_id)
+            except KISError as e:
+                log.warning("체결 조회 실패: %s", e)
+                rows = []
+            row = next((r for r in rows
+                        if r.get("odno", "").lstrip("0") == res.order_id.lstrip("0")), None)
+            if row:
+                filled = int(float(row.get("tot_ccld_qty") or 0))
+                avg = float(row.get("avg_prvs") or 0)
+                if filled >= res.qty:
+                    return replace(res, filled_qty=filled, price=avg or res.price, status="filled")
+            if time.time() >= deadline:
+                return replace(res, filled_qty=filled, price=avg or res.price,
+                               status="partial" if filled else "unfilled")
+            time.sleep(1.0)
 
     def buy(self, symbol: str, qty: int) -> OrderResult:
         return self._order("buy", symbol, qty)

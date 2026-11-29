@@ -10,24 +10,25 @@
 
 | 파일 | 역할 |
 |---|---|
-| `autotrader/strategy.py` | 이동평균 골든/데드 크로스 + RSI 과매수 필터 |
+| `autotrader/strategy.py` | 전략 3종: 이동평균 크로스, 볼린저밴드, 변동성 돌파 |
 | `autotrader/risk.py` | 손절·익절, 종목당 투자 한도, 일일 손실·주문 횟수 제한 |
 | `autotrader/engine.py` | 장 시간(평일 09:00~15:20 KST) 동안 주기적으로 신호 확인 → 주문, `trades.csv` 기록 |
 | `autotrader/broker/sim.py` | API 키 없이 돌려보는 가상 브로커 |
 | `autotrader/broker/kis.py` | 한국투자증권 REST API (시세, 잔고, 시장가 주문) |
-| `autotrader/backtest.py` | 과거 일봉 CSV로 전략 검증 |
+| `autotrader/backtest.py` | 과거 일봉 CSV로 전략 검증·비교 |
+| `autotrader/dashboard.py` | 웹 대시보드 (자산 추이, 보유 종목, 신호, 주문 내역, 매수 중지 버튼) |
 
 ## 빠른 시작
 
 ```bash
 cp config.example.json config.json
 
-# 1) 백테스트 (합성 데이터 또는 date,close CSV)
-python -m autotrader backtest
-python -m autotrader backtest --csv samsung.csv
+# 1) 백테스트 (합성 데이터 또는 CSV), 전략 3개 비교
+python -m autotrader backtest --compare
+python -m autotrader backtest --csv samsung.csv --strategy bollinger
 
-# 2) 가상 브로커로 실행 (장 시간 무시, 빠르게 50회)
-python -m autotrader run --ignore-hours --interval 0 --steps 50
+# 2) 가상 브로커로 실행 + 대시보드 (브라우저에서 http://127.0.0.1:8000)
+python -m autotrader run --ignore-hours --interval 1 --steps 300 --dashboard 8000
 ```
 
 ## 한국투자증권 모의투자 연결
@@ -47,6 +48,46 @@ python -m autotrader run --ignore-hours --interval 0 --steps 50
    ```
 
 실전은 `"mode": "real"` + 실행 시 `--i-understand-real-money` 플래그가 필요합니다.
+
+## 전략
+
+`config.json`의 `strategy.name` 또는 `--strategy` 옵션으로 고릅니다.
+
+| 이름 | 매수 | 매도 | 설정값 |
+|---|---|---|---|
+| `ma_cross` | 단기 이평이 장기 이평을 상향 돌파 (RSI 과매수면 무시) | 하향 돌파 | `short_window`, `long_window`, `rsi_period`, `rsi_overbought` |
+| `bollinger` | 하단 밴드 아래로 빠졌다가 다시 올라올 때 | 상단 밴드 도달 | `bb_period`, `bb_k` |
+| `breakout` | 오늘 시가 + `k` × 전일(고가−저가) 돌파 시, 종목당 하루 1회 | 15:10 이후 전량 청산 | `breakout_k` |
+
+모든 전략에 손절·익절·일일 손실 한도가 공통으로 적용됩니다.
+`breakout`은 15:10에 `symbols`에 있는 종목을 **전부** 팔기 때문에, 직접 장기 보유 중인 종목은 `symbols`에 넣지 마세요.
+
+## 체결 확인
+
+주문 후 최대 10초 동안 체결 내역을 조회해 실제 체결 수량과 평균 체결가를 기록합니다.
+
+- `filled`(체결) / `partial`(부분체결) / `unfilled`(미체결) / `rejected`(주문 거부)로 `trades.csv`에 남음
+- 부분체결·미체결이면 로그와 텔레그램으로 경고 → HTS/MTS에서 직접 확인하세요
+- 실현손익은 실제로 체결된 수량·가격으로만 계산
+
+## 웹 대시보드
+
+`run`에 `--dashboard 8000`을 붙이면 http://127.0.0.1:8000 에서 볼 수 있습니다.
+화면은 5초마다 갱신되며, 엔진이 만든 최신 상태를 보여주기만 하므로 새로고침해도 증권사 API를 추가로 호출하지 않습니다.
+
+- 총 평가자산, 현금, 평가손익, 오늘 실현손익, 주문 횟수
+- 평가자산 추이 차트, 보유 종목, 종목별 신호와 지표, 최근 주문(체결 상태 포함)
+- **신규 매수 중지/재개 버튼**: 중지해도 손절·익절·청산 매도는 계속 실행
+
+기본은 이 컴퓨터에서만 접속됩니다. 휴대폰 등 다른 기기에서 보려면:
+
+```bash
+export AUTOTRADER_DASHBOARD_TOKEN=아무도-모를-긴-문자열
+python -m autotrader run --dashboard 8000 --dashboard-host 0.0.0.0
+# 접속: http://<PC의 IP>:8000/?token=아무도-모를-긴-문자열
+```
+
+토큰 없이 외부 공개는 거부됩니다. 계좌 정보가 보이는 화면이니 공유기 포트포워딩 등으로 인터넷에 직접 노출하지 마세요(HTTPS가 아님).
 
 ## 텔레그램 알림 (선택)
 
@@ -77,9 +118,10 @@ python -m autotrader run --ignore-hours --interval 0 --steps 50
 ## 알아둘 점
 
 - 공휴일은 `holidays`에 직접 넣어야 합니다. 예시 파일에는 2026년 남은 휴장일만 있으니 2027년 것을 추가하세요.
-- 주문은 시장가이며, 체결 여부는 별도로 조회하지 않습니다. 기록된 가격은 주문 직전 현재가입니다.
+- 주문은 시장가입니다. 체결 조회 시간(10초)을 넘긴 주문은 취소하지 않고 그대로 둡니다.
 - KIS TR ID(`broker/kis.py`의 `TR`)는 증권사 정책으로 바뀔 수 있으니 API 포털에서 확인하세요.
-- 전략을 바꾸려면 `strategy.py`에 `signal(closes) -> Signal` 메서드를 가진 클래스를 만들면 됩니다.
+- 새 전략은 `strategy.py`에서 `Strategy`를 상속해 `signal(bars) -> Signal`을 구현하고 `STRATEGIES`에 등록하면 됩니다.
+- 변동성 돌파 백테스트는 일봉만으로 계산하므로, 같은 날 목표가와 손절가를 둘 다 건드리면 손절이 먼저 났다고 보수적으로 가정합니다.
 
 ## 테스트
 

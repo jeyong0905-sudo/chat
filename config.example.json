@@ -6,10 +6,14 @@
   "dry_run": false,
   "holidays": ["2026-12-25", "2026-12-31"],
   "strategy": {
+    "name": "ma_cross",
     "short_window": 5,
     "long_window": 20,
     "rsi_period": 14,
-    "rsi_overbought": 70
+    "rsi_overbought": 70,
+    "bb_period": 20,
+    "bb_k": 2.0,
+    "breakout_k": 0.5
   },
   "risk": {
     "max_position_krw": 1000000,

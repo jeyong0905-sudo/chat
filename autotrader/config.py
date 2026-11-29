@@ -9,10 +9,17 @@ from pathlib import Path
 
 @dataclass
 class StrategyConfig:
+    name: str = "ma_cross"      # ma_cross | bollinger | breakout
+    # ma_cross
     short_window: int = 5
     long_window: int = 20
     rsi_period: int = 14
     rsi_overbought: float = 70.0  # 이 이상이면 매수 신호 무시
+    # bollinger
+    bb_period: int = 20
+    bb_k: float = 2.0
+    # breakout (변동성 돌파)
+    breakout_k: float = 0.5
 
 
 @dataclass
@@ -65,6 +72,6 @@ def load_config(path: str | os.PathLike | None = None) -> Config:
 
     if cfg.mode not in ("paper", "real"):
         raise ValueError("mode는 paper 또는 real 이어야 합니다")
-    if cfg.strategy.short_window >= cfg.strategy.long_window:
+    if cfg.strategy.name == "ma_cross" and cfg.strategy.short_window >= cfg.strategy.long_window:
         raise ValueError("short_window는 long_window보다 작아야 합니다")
     return cfg

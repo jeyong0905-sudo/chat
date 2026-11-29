@@ -1,18 +1,21 @@
 """사용법:
-  python -m autotrader run [--config config.json] [--steps N] [--ignore-hours]
-  python -m autotrader backtest [--csv data.csv]
+  python -m autotrader run [--config config.json] [--steps N] [--ignore-hours] [--dashboard 8000]
+  python -m autotrader backtest [--csv data.csv] [--strategy NAME | --compare]
   python -m autotrader balance
 """
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import logging
+import os
 import sys
 
-from .backtest import backtest, load_closes, synthetic_closes
+from .backtest import backtest, load_bars, synthetic_bars
 from .broker import make_broker
 from .config import load_config
 from .engine import TradingEngine
+from .strategy import STRATEGIES
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -25,11 +28,17 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--steps", type=int, help="N번 돌고 종료 (기본: 무한)")
     r.add_argument("--ignore-hours", action="store_true", help="장 시간 체크 무시 (sim 테스트용)")
     r.add_argument("--interval", type=int, help="반복 간격(초), config 값 덮어쓰기")
+    r.add_argument("--strategy", choices=list(STRATEGIES), help="전략 덮어쓰기")
+    r.add_argument("--dashboard", type=int, metavar="PORT", help="웹 대시보드 포트 (예: 8000)")
+    r.add_argument("--dashboard-host", default="127.0.0.1",
+                   help="0.0.0.0이면 외부 접속 허용 (AUTOTRADER_DASHBOARD_TOKEN 필요)")
     r.add_argument("--i-understand-real-money", action="store_true",
                    help="mode=real 일 때 반드시 필요")
 
     b = sub.add_parser("backtest", help="백테스트")
-    b.add_argument("--csv", help="date,close 컬럼 CSV (없으면 합성 데이터)")
+    b.add_argument("--csv", help="date,open,high,low,close CSV (없으면 합성 데이터)")
+    b.add_argument("--strategy", choices=list(STRATEGIES), help="전략 덮어쓰기")
+    b.add_argument("--compare", action="store_true", help="모든 전략 비교")
     b.add_argument("--cash", type=float, default=10_000_000)
 
     sub.add_parser("balance", help="잔고 조회")
@@ -38,10 +47,15 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config(args.config)
+    if getattr(args, "strategy", None):
+        cfg.strategy = dataclasses.replace(cfg.strategy, name=args.strategy)
 
     if args.cmd == "backtest":
-        closes = load_closes(args.csv) if args.csv else synthetic_closes()
-        print(backtest(closes, cfg, args.cash).summary())
+        bars = load_bars(args.csv) if args.csv else synthetic_bars()
+        names = list(STRATEGIES) if args.compare else [cfg.strategy.name]
+        for name in names:
+            c = dataclasses.replace(cfg, strategy=dataclasses.replace(cfg.strategy, name=name))
+            print(backtest(bars, c, args.cash).summary())
         return 0
 
     broker = make_broker(cfg)
@@ -60,6 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.interval is not None:
         cfg.interval_sec = args.interval
     engine = TradingEngine(cfg, broker)
+    if args.dashboard:
+        from .dashboard import start_dashboard
+        start_dashboard(engine, args.dashboard_host, args.dashboard,
+                        os.environ.get("AUTOTRADER_DASHBOARD_TOKEN", ""))
     try:
         engine.run(max_steps=args.steps, ignore_hours=args.ignore_hours)
     except KeyboardInterrupt:

@@ -5,7 +5,12 @@ from autotrader.broker import Position, SimBroker
 from autotrader.config import Config, RiskConfig, StrategyConfig
 from autotrader.engine import KST, TradingEngine, market_open
 from autotrader.risk import RiskManager
+from autotrader.broker.base import Bar
 from autotrader.strategy import MACrossStrategy, Signal, rsi
+
+
+def bars(closes):
+    return [Bar(str(i), c, c, c, c) for i, c in enumerate(closes)]
 
 
 def strat(s=2, l=4):
@@ -13,15 +18,15 @@ def strat(s=2, l=4):
 
 
 def test_golden_cross_buy():
-    assert strat().signal([10, 9, 8, 7, 6, 12]) is Signal.BUY
+    assert strat().signal(bars([10, 9, 8, 7, 6, 12])) is Signal.BUY
 
 
 def test_dead_cross_sell():
-    assert strat().signal([6, 7, 8, 9, 10, 4]) is Signal.SELL
+    assert strat().signal(bars([6, 7, 8, 9, 10, 4])) is Signal.SELL
 
 
 def test_not_enough_data_holds():
-    assert strat().signal([1, 2]) is Signal.HOLD
+    assert strat().signal(bars([1, 2])) is Signal.HOLD
 
 
 def test_rsi_bounds():

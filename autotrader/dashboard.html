@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>자동매매 대시보드</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #16181d; --muted: #6b7280; --line: #e5e7eb;
+    --up: #d92d20; --down: #1d4ed8; --accent: #111827; --ok: #067647; --warn: #b54708;
+    --chip: #f1f2f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1115; --card: #171a21; --text: #e8eaed; --muted: #9aa0aa; --line: #262a33;
+      --up: #ff6b5e; --down: #6b9bff; --accent: #e8eaed; --ok: #4ade80; --warn: #fbbf24;
+      --chip: #20242c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard",
+               "Noto Sans KR", "Segoe UI", sans-serif; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 260px; }
+  .kpis > *, .grid > * { min-width: 0; }
+  .chip { background: var(--chip); color: var(--muted); border-radius: 999px; padding: 2px 10px;
+          font-size: 12px; white-space: nowrap; }
+  .chip.real { background: var(--up); color: #fff; font-weight: 600; }
+  .chip.live::before { content: "●"; margin-right: 4px; color: var(--ok); }
+  .chip.closed::before { content: "●"; margin-right: 4px; color: var(--muted); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
+           border-radius: 8px; padding: 7px 14px; cursor: pointer; font-weight: 600; }
+  button.stop { border-color: var(--up); color: var(--up); }
+  button.go { border-color: var(--ok); color: var(--ok); }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px;
+          margin-bottom: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .kpi .sub { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (min-width: 860px) { .grid.two { grid-template-columns: 1fr 1fr; } }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; }
+  td.note { text-align: left; color: var(--muted); font-size: 12px; white-space: normal; min-width: 120px; }
+  tr:last-child td { border-bottom: 0; }
+  .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); }
+  .sig { font-weight: 700; font-size: 12px; }
+  .sig.BUY { color: var(--up); } .sig.SELL { color: var(--down); } .sig.HOLD { color: var(--muted); }
+  .sig.ERROR { color: var(--warn); }
+  .empty { color: var(--muted); padding: 10px 0; text-align: center; }
+  .status-filled { color: var(--ok); } .status-partial, .status-unfilled { color: var(--warn); }
+  .status-rejected { color: var(--up); }
+  svg { width: 100%; height: 180px; display: block; }
+  .err { color: var(--up); font-size: 12px; margin-left: auto; }
+  footer { color: var(--muted); font-size: 12px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>자동매매 대시보드</h1>
+    <div class="chips" id="chips"></div>
+    <span class="err" id="err"></span>
+    <button id="toggle" hidden></button>
+  </header>
+
+  <section class="kpis" id="kpis"></section>
+
+  <div class="card" style="margin-bottom:12px">
+    <h2>평가자산 추이</h2>
+    <div id="chart"><div class="empty">데이터 수집 중…</div></div>
+  </div>
+
+  <div class="grid two">
+    <div class="card">
+      <h2>보유 종목</h2>
+      <div class="scroll"><table id="positions"></table></div>
+    </div>
+    <div class="card">
+      <h2>종목별 신호</h2>
+      <div class="scroll"><table id="signals"></table></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>최근 주문</h2>
+    <div class="scroll"><table id="trades"></table></div>
+  </div>
+
+  <footer>5초마다 자동 갱신 · 신규 매수 중지 중에도 손절·익절·청산 매도는 계속 실행됩니다.</footer>
+</div>
+
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const H = token ? { "X-Token": token } : {};
+const won = v => v == null || isNaN(v) ? "-" : Math.round(v).toLocaleString("ko-KR");
+const pct = v => v == null || isNaN(v) ? "-" : (v > 0 ? "+" : "") + (v * 100).toFixed(2) + "%";
+const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const $ = id => document.getElementById(id);
+let buying = true;
+
+function kpi(label, value, sub, c = "") {
+  return `<div class="card kpi"><div class="label">${label}</div>
+    <div class="value ${c}">${value}</div><div class="sub">${sub || "&nbsp;"}</div></div>`;
+}
+
+function chart(hist) {
+  if (!hist || hist.length < 2) return '<div class="empty">데이터 수집 중…</div>';
+  const W = 1000, Hh = 180, P = 8;
+  const ys = hist.map(h => h[1]);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const x = i => P + (W - 2 * P) * i / (hist.length - 1);
+  const y = v => P + (Hh - 2 * P) * (1 - (v - lo) / (hi - lo));
+  const pts = hist.map((h, i) => `${x(i).toFixed(1)},${y(h[1]).toFixed(1)}`).join(" ");
+  const up = ys[ys.length - 1] >= ys[0];
+  const color = getComputedStyle(document.documentElement).getPropertyValue(up ? "--up" : "--down");
+  const area = `${P},${Hh - P} ${pts} ${W - P},${Hh - P}`;
+  return `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none" role="img"
+      aria-label="평가자산 ${won(ys[0])}원에서 ${won(ys[ys.length - 1])}원">
+    <polygon points="${area}" fill="${color}" opacity="0.08"/>
+    <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2"
+      vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+  </svg>
+  <div class="sub muted" style="display:flex;justify-content:space-between;font-size:12px">
+    <span>${esc(hist[0][0])}</span><span>최저 ${won(lo)} · 최고 ${won(hi)}</span>
+    <span>${esc(hist[hist.length - 1][0])}</span></div>`;
+}
+
+function render(s) {
+  if (s.loading) { $("kpis").innerHTML = '<div class="empty">엔진 시작 중…</div>'; return; }
+  buying = s.buying_enabled;
+  const chips = [
+    s.mode === "real" && s.broker === "kis" ? '<span class="chip real">실전투자</span>'
+      : `<span class="chip">${s.broker === "sim" ? "가상 브로커" : "모의투자"}</span>`,
+    s.broker === "sim" ? '<span class="chip live">시뮬레이션</span>'
+      : `<span class="chip ${s.market_open ? "live" : "closed"}">${s.market_open ? "장중" : "장 마감"}</span>`,
+    `<span class="chip">전략: ${esc(s.strategy)}</span>`,
+    s.dry_run ? '<span class="chip">DRY-RUN</span>' : "",
+    `<span class="chip">갱신 ${esc((s.time || "").slice(11, 19))}</span>`,
+  ];
+  $("chips").innerHTML = chips.join("");
+  const t = $("toggle");
+  t.hidden = false;
+  t.textContent = buying ? "신규 매수 중지" : "신규 매수 재개";
+  t.className = buying ? "stop" : "go";
+
+  const hist = s.equity_history || [];
+  const base = hist.length ? hist[0][1] : s.equity;
+  const ret = base ? s.equity / base - 1 : 0;
+  const unreal = (s.positions || []).reduce((a, p) => a + p.pnl, 0);
+  $("kpis").innerHTML =
+    kpi("총 평가자산", won(s.equity) + "원", `시작 대비 <span class="${cls(ret)}">${pct(ret)}</span>`) +
+    kpi("현금(예수금)", won(s.cash) + "원", `보유 ${s.positions.length}종목`) +
+    kpi("평가손익", won(unreal) + "원", "보유 종목 합계", cls(unreal)) +
+    kpi("오늘 실현손익", won(s.realized_pnl_today) + "원",
+        `주문 ${s.orders_today} / ${s.max_orders_per_day}회` +
+        (buying ? "" : ' · <b class="up">매수 중지됨</b>'), cls(s.realized_pnl_today));
+
+  $("chart").innerHTML = chart(hist);
+
+  const pos = s.positions || [];
+  $("positions").innerHTML = '<tr><th>종목</th><th>수량</th><th>평단</th><th>현재가</th><th>손익</th></tr>' +
+    (pos.length ? pos.map(p => `<tr><td>${esc(p.symbol)}</td><td>${p.qty}</td><td>${won(p.avg_price)}</td>
+      <td>${won(p.price)}</td><td class="${cls(p.pnl)}">${won(p.pnl)}<br><small>${pct(p.pnl_pct)}</small></td></tr>`).join("")
+      : '<tr><td colspan="5" class="empty">보유 종목 없음</td></tr>');
+
+  const sig = s.signals || {};
+  $("signals").innerHTML = '<tr><th>종목</th><th>현재가</th><th>신호</th><th>지표</th></tr>' +
+    Object.entries(sig).map(([sym, v]) => `<tr><td>${esc(sym)}</td><td>${won(v.price)}</td>
+      <td><span class="sig ${esc(v.signal || "HOLD")}">${esc(v.signal || "-")}</span></td>
+      <td class="note">${esc(v.note || "")}</td></tr>`).join("");
+}
+
+function renderTrades(rows) {
+  const label = { buy: "매수", sell: "매도" };
+  const st = { filled: "체결", partial: "부분체결", unfilled: "미체결", rejected: "실패",
+               "dry-run": "모의(DRY)", submitted: "접수" };
+  $("trades").innerHTML = '<tr><th>시각</th><th>구분</th><th>종목</th><th>수량</th><th>가격</th><th>상태</th><th>사유</th></tr>' +
+    (rows.length ? rows.slice(0, 50).map(r => `<tr>
+      <td>${esc((r.time || "").replace("T", " ").slice(5, 19))}</td>
+      <td class="${r.side === "buy" ? "up" : "down"}">${label[r.side] || esc(r.side)}</td>
+      <td>${esc(r.symbol)}</td><td>${esc(r.filled_qty || r.qty)}${r.filled_qty && r.filled_qty !== r.qty ? "/" + esc(r.qty) : ""}</td>
+      <td>${won(+r.price)}</td><td class="status-${esc(r.status)}">${st[r.status] || esc(r.status || r.ok)}</td>
+      <td class="note">${esc(r.reason)}${r.message ? " · " + esc(r.message) : ""}</td></tr>`).join("")
+      : '<tr><td colspan="7" class="empty">아직 주문 없음</td></tr>');
+}
+
+async function refresh() {
+  try {
+    const [s, t] = await Promise.all([
+      fetch("api/status", { headers: H }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }),
+      fetch("api/trades", { headers: H }).then(r => r.json()),
+    ]);
+    render(s); renderTrades(t); $("err").textContent = "";
+  } catch (e) {
+    $("err").textContent = "연결 끊김 — 프로그램이 실행 중인지 확인하세요";
+  }
+}
+
+$("toggle").onclick = async () => {
+  const next = !buying;
+  if (!next && !confirm("신규 매수를 중지할까요? (손절·익절 매도는 계속됩니다)")) return;
+  await fetch("api/buying", { method: "POST",
+    headers: { ...H, "Content-Type": "application/json", "X-Autotrader": "1" },
+    body: JSON.stringify({ enabled: next }) });
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>

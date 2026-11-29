@@ -31,6 +31,7 @@ class Config:
     symbols: list[str] = field(default_factory=lambda: ["005930", "000660"])
     interval_sec: int = 60
     dry_run: bool = False          # True면 주문을 보내지 않고 로그만
+    holidays: list[str] = field(default_factory=list)  # 휴장일 "YYYY-MM-DD"
     strategy: StrategyConfig = field(default_factory=StrategyConfig)
     risk: RiskConfig = field(default_factory=RiskConfig)
     # 비밀값은 환경변수에서만 읽는다
@@ -54,6 +55,7 @@ def load_config(path: str | os.PathLike | None = None) -> Config:
         symbols=data.get("symbols", Config().symbols),
         interval_sec=int(data.get("interval_sec", 60)),
         dry_run=bool(data.get("dry_run", False)),
+        holidays=list(data.get("holidays", [])),
         strategy=StrategyConfig(**data.get("strategy", {})),
         risk=RiskConfig(**data.get("risk", {})),
     )

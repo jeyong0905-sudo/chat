@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from .broker import Broker, SimBroker
 from .config import Config
+from .notify import Notifier
 from .risk import RiskManager
 from .strategy import MACrossStrategy, Signal
 
@@ -17,21 +18,24 @@ log = logging.getLogger("autotrader")
 KST = ZoneInfo("Asia/Seoul")
 
 
-def market_open(now: dt.datetime | None = None) -> bool:
-    """정규장(평일 09:00~15:20; 15:20 이후 동시호가는 피함). 공휴일은 체크하지 않음."""
+def market_open(now: dt.datetime | None = None, holidays: set[str] | frozenset = frozenset()) -> bool:
+    """정규장(평일 09:00~15:20; 15:20 이후 동시호가는 피함). holidays에 있는 날은 휴장."""
     now = now or dt.datetime.now(KST)
-    if now.weekday() >= 5:
+    if now.weekday() >= 5 or now.date().isoformat() in holidays:
         return False
     return dt.time(9, 0) <= now.time() < dt.time(15, 20)
 
 
 class TradingEngine:
-    def __init__(self, cfg: Config, broker: Broker, trade_log: str = "trades.csv"):
+    def __init__(self, cfg: Config, broker: Broker, trade_log: str = "trades.csv",
+                 notifier: Notifier | None = None):
         self.cfg = cfg
         self.broker = broker
         self.strategy = MACrossStrategy(cfg.strategy)
         self.risk = RiskManager(cfg.risk)
         self.trade_log = Path(trade_log)
+        self.notifier = notifier or Notifier()
+        self.holidays = set(cfg.holidays)
 
     def _log_trade(self, side: str, symbol: str, qty: int, price: float, reason: str, ok: bool,
                    msg: str = "") -> None:
@@ -54,8 +58,12 @@ class TradingEngine:
         self.risk.record_order()
         if res.ok and side == "sell" and pos:
             self.risk.record_sell(pos, res.price, qty)
-        if not res.ok:
+        if res.ok:
+            kind = "매수" if side == "buy" else "매도"
+            self.notifier.send(f"[{kind}] {symbol} {qty}주 @ {res.price:,.0f}원 ({reason})")
+        else:
             log.warning("주문 실패 %s %s: %s", side, symbol, res.message)
+            self.notifier.send(f"[주문 실패] {side} {symbol} {qty}주: {res.message}")
         self._log_trade(side, symbol, qty, res.price, reason, res.ok, res.message)
 
     def step(self) -> None:
@@ -104,7 +112,7 @@ class TradingEngine:
                  self.cfg.broker, self.cfg.mode, self.cfg.symbols, self.cfg.dry_run)
         steps = 0
         while max_steps is None or steps < max_steps:
-            if ignore_hours or market_open():
+            if ignore_hours or market_open(holidays=self.holidays):
                 self.step()
                 steps += 1
                 if isinstance(self.broker, SimBroker):
@@ -115,3 +123,4 @@ class TradingEngine:
                 break
             time.sleep(self.cfg.interval_sec)
         log.info("종료. 현금 %.0f, 보유 %s", self.broker.get_cash(), self.broker.get_positions())
+        self.notifier.send("자동매매 종료")

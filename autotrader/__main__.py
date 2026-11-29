@@ -64,6 +64,9 @@ def main(argv: list[str] | None = None) -> int:
         engine.run(max_steps=args.steps, ignore_hours=args.ignore_hours)
     except KeyboardInterrupt:
         logging.info("사용자 중단")
+    except Exception as e:
+        engine.notifier.send(f"[오류로 중단] {e}")
+        raise
     return 0
 
 

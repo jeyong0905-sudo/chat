@@ -4,6 +4,7 @@
   "symbols": ["005930", "000660", "035420"],
   "interval_sec": 60,
   "dry_run": false,
+  "holidays": ["2026-12-25", "2026-12-31"],
   "strategy": {
     "short_window": 5,
     "long_window": 20,

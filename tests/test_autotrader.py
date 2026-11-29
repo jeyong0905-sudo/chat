@@ -100,3 +100,30 @@ def test_backtest_runs():
     res = backtest(synthetic_closes(300), Config())
     assert res.end_value > 0
     assert 0 <= res.max_drawdown < 1
+
+
+def test_holiday_closed():
+    xmas = dt.datetime(2026, 12, 25, 10, 0, tzinfo=KST)
+    assert market_open(xmas)
+    assert not market_open(xmas, holidays={"2026-12-25"})
+
+
+def test_notifier_called_on_fill(tmp_path):
+    sent = []
+
+    class Fake:
+        def send(self, text):
+            sent.append(text)
+
+    cfg = Config(symbols=["A"], interval_sec=0)
+    broker = SimBroker(seed=3)
+    broker.positions["A"] = Position("A", 5, broker.get_price("A") * 1.2)
+    TradingEngine(cfg, broker, trade_log=str(tmp_path / "t.csv"), notifier=Fake()).step()
+    assert sent and "[매도]" in sent[0] and "손절" in sent[0]
+
+
+def test_notifier_disabled_without_env():
+    from autotrader.notify import Notifier
+    n = Notifier(token="", chat_id="")
+    assert not n.enabled
+    n.send("x")  # 예외 없이 무시

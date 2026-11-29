@@ -48,9 +48,24 @@ python -m autotrader run --ignore-hours --interval 0 --steps 50
 
 실전은 `"mode": "real"` + 실행 시 `--i-understand-real-money` 플래그가 필요합니다.
 
+## 텔레그램 알림 (선택)
+
+매수·매도 체결, 주문 실패, 오류 중단 시 텔레그램으로 알려줍니다.
+
+1. 텔레그램에서 `@BotFather` → `/newbot` 으로 봇 만들고 토큰 받기
+2. 만든 봇에게 아무 메시지나 보낸 뒤 `https://api.telegram.org/bot<토큰>/getUpdates` 에서 `chat.id` 확인
+3. 환경변수 설정
+   ```bash
+   export TELEGRAM_BOT_TOKEN=...
+   export TELEGRAM_CHAT_ID=...
+   ```
+
+설정하지 않으면 알림 없이 그대로 동작합니다.
+
 ## 설정 (`config.json`)
 
 - `symbols`: 종목코드 6자리 목록
+- `holidays`: 휴장일 목록(`"YYYY-MM-DD"`). 주말은 자동 제외. 매년 KRX 휴장일을 추가하세요
 - `interval_sec`: 확인 주기(초). 모의투자는 API 호출 제한이 있어 60초 이상 권장
 - `strategy.short_window` / `long_window`: 단기/장기 이동평균 일수
 - `strategy.rsi_overbought`: RSI가 이 값 이상이면 매수 신호 무시
@@ -61,7 +76,7 @@ python -m autotrader run --ignore-hours --interval 0 --steps 50
 
 ## 알아둘 점
 
-- 공휴일은 판단하지 않습니다(휴장일엔 API가 주문을 거절함).
+- 공휴일은 `holidays`에 직접 넣어야 합니다. 예시 파일에는 2026년 남은 휴장일만 있으니 2027년 것을 추가하세요.
 - 주문은 시장가이며, 체결 여부는 별도로 조회하지 않습니다. 기록된 가격은 주문 직전 현재가입니다.
 - KIS TR ID(`broker/kis.py`의 `TR`)는 증권사 정책으로 바뀔 수 있으니 API 포털에서 확인하세요.
 - 전략을 바꾸려면 `strategy.py`에 `signal(closes) -> Signal` 메서드를 가진 클래스를 만들면 됩니다.

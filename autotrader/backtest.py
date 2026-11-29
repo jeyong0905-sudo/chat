@@ -13,7 +13,7 @@ from .config import Config
 from .risk import RiskManager
 from .strategy import Signal, make_strategy
 
-FEE, TAX = 0.00015, 0.0018
+from .risk import FEE_RATE as FEE, TAX_RATE as TAX
 
 
 @dataclass
@@ -93,15 +93,17 @@ def synthetic_closes(n: int = 500, seed: int = 42) -> list[float]:
     return [b.close for b in synthetic_bars(n, seed)]
 
 
-def backtest(data: list[Bar] | list[float], cfg: Config, cash: float = 10_000_000) -> BacktestResult:
+def backtest(data: list[Bar] | list[float], cfg: Config, cash: float = 10_000_000,
+             start: int = 0) -> BacktestResult:
+    """start: 이 인덱스부터 매매 (그 전 데이터는 지표 계산용으로만 사용)."""
     bars = [b if isinstance(b, Bar) else Bar(str(i), b, b, b, b) for i, b in enumerate(data)]
     strat = make_strategy(cfg.strategy)
     risk = RiskManager(cfg.risk)
-    start = cash
+    start_cash = cash
     pos: Position | None = None
     trades = wins = 0
     peak, mdd = cash, 0.0
-    first = strat.lookback
+    first = max(strat.lookback, start)
 
     def sell(price: float) -> None:
         nonlocal cash, pos, trades, wins
@@ -145,5 +147,5 @@ def backtest(data: list[Bar] | list[float], cfg: Config, cash: float = 10_000_00
 
     end_value = cash + (pos.qty * bars[-1].close if pos else 0)
     bh = bars[-1].close / bars[first].close - 1 if len(bars) > first else 0.0
-    return BacktestResult(strat.name, start, end_value, trades, wins, mdd, bh,
-                          invested=min(cfg.risk.max_position_krw, start))
+    return BacktestResult(strat.name, start_cash, end_value, trades, wins, mdd, bh,
+                          invested=min(cfg.risk.max_position_krw, start_cash))

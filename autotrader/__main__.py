@@ -2,6 +2,7 @@
   python -m autotrader run [--config config.json] [--steps N] [--ignore-hours] [--dashboard 8000]
   python -m autotrader fetch 005930 000660 [--days 750] [--out data]
   python -m autotrader backtest [--csv a.csv b.csv] [--strategy NAME | --compare]
+  python -m autotrader optimize --csv data/*.csv [--trials 300] [--save]
   python -m autotrader balance
 """
 from __future__ import annotations
@@ -44,6 +45,15 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("balance", help="잔고 조회")
 
+    o = sub.add_parser("optimize", help="보상(이익+/손실-) 점수로 최적 설정 자동 탐색")
+    o.add_argument("--csv", nargs="+", required=True, help="학습에 쓸 일봉 CSV들")
+    o.add_argument("--strategy", choices=list(STRATEGIES) + ["all"], default="all")
+    o.add_argument("--trials", type=int, default=300, help="시험해 볼 설정 개수")
+    o.add_argument("--train-ratio", type=float, default=0.7, help="학습 구간 비율")
+    o.add_argument("--seed", type=int, default=0)
+    o.add_argument("--save", action="store_true",
+                   help="1등 설정을 config 파일에 저장 (시험 점수가 플러스일 때만)")
+
     f = sub.add_parser("fetch", help="과거 일봉 CSV 다운로드 (네이버 금융)")
     f.add_argument("symbols", nargs="+", help="종목코드 6자리")
     f.add_argument("--days", type=int, default=750, help="영업일 수 (기본 750 ≈ 3년)")
@@ -53,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config(args.config)
-    if getattr(args, "strategy", None):
+    if getattr(args, "strategy", None) and args.strategy != "all":
         cfg.strategy = dataclasses.replace(cfg.strategy, name=args.strategy)
 
     if args.cmd == "fetch":
@@ -64,6 +74,9 @@ def main(argv: list[str] | None = None) -> int:
             save_bars(bars, path)
             print(f"{sym} {name}: {len(bars)}일 ({bars[0].date} ~ {bars[-1].date}) → {path}")
         return 0
+
+    if args.cmd == "optimize":
+        return _optimize(args, cfg)
 
     if args.cmd == "backtest":
         datasets = [(p, load_bars(p)) for p in args.csv] if args.csv else [("합성 데이터", synthetic_bars())]
@@ -102,6 +115,45 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:
         engine.notifier.send(f"[오류로 중단] {e}")
         raise
+    return 0
+
+
+def _optimize(args, cfg) -> int:
+    from .fmt import signed_won
+    from .optimize import optimize, save_best
+
+    datasets = [load_bars(p) for p in args.csv]
+    names = list(STRATEGIES) if args.strategy == "all" else [args.strategy]
+    print(f"학습 중… 종목 {len(datasets)}개, 설정 {args.trials}개 시험 "
+          f"(앞 {args.train_ratio:.0%} 학습 / 뒤 {1 - args.train_ratio:.0%} 시험)")
+    print("점수 = 종목별 100만 원씩 매매했을 때 손익 합계 (이익이면 +, 손실이면 -)\n")
+    cur, results = optimize(datasets, cfg, names, args.trials, args.train_ratio, args.seed)
+    if not results:
+        print("시험할 수 있는 설정이 없습니다 (데이터가 너무 짧음)")
+        return 1
+    print(cur.line())
+    print("\n학습 점수 상위 5개:")
+    for i, r in enumerate(results[:5], 1):
+        print(f" {i}. {r.line()}")
+
+    best = results[0]
+    print()
+    if best.test_reward <= 0:
+        print(f"⚠️  1등 설정도 처음 보는 시험 구간에서 {signed_won(best.test_reward)} → "
+              "과거에만 맞춘 설정일 가능성이 큽니다. 실전에 쓰지 마세요.")
+    elif best.test_reward < cur.test_reward:
+        print(f"⚠️  1등 설정의 시험 점수({signed_won(best.test_reward)})가 현재 설정"
+              f"({signed_won(cur.test_reward)})보다 낮습니다. 바꿀 이유가 없습니다.")
+    else:
+        print(f"✅ 1등 설정이 시험 구간에서도 {signed_won(best.test_reward)} "
+              f"(현재 설정 {signed_won(cur.test_reward)})")
+
+    if args.save:
+        if best.test_reward <= 0 or best.test_reward < cur.test_reward:
+            print("저장하지 않았습니다 (시험 점수가 플러스이면서 현재 설정보다 좋아야 저장).")
+            return 1
+        save_best(args.config, best)
+        print(f"{args.config}에 저장했습니다. 모의투자로 먼저 확인하세요.")
     return 0
 
 

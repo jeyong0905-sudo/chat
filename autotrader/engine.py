@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from .broker import Broker, SimBroker
 from .broker.base import Bar
 from .config import Config
+from .fmt import pnl_text, signed_won
 from .notify import Notifier
 from .risk import RiskManager
 from .strategy import Signal, make_strategy
@@ -20,7 +21,7 @@ log = logging.getLogger("autotrader")
 KST = ZoneInfo("Asia/Seoul")
 CLOSEOUT_TIME = dt.time(15, 10)  # 당일 청산 전략은 이 시각 이후 매도, 신규 매수 중단
 TRADE_FIELDS = ["time", "side", "symbol", "qty", "filled_qty", "price", "status", "reason",
-                "order_id", "message"]
+                "order_id", "message", "pnl"]
 
 
 def now_kst() -> dt.datetime:
@@ -56,6 +57,11 @@ class TradingEngine:
 
     # ---------- 기록 ----------
     def _log_trade(self, row: dict) -> None:
+        if self.trade_log.exists():
+            with self.trade_log.open(encoding="utf-8") as f:
+                header = f.readline().strip().split(",")
+            if header != TRADE_FIELDS:  # 예전 형식 파일은 옆으로 치워 둔다
+                self.trade_log.rename(self.trade_log.with_suffix(".old.csv"))
         new = not self.trade_log.exists()
         with self.trade_log.open("a", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=TRADE_FIELDS)
@@ -85,13 +91,18 @@ class TradingEngine:
         self.risk.record_order()
         res = self.broker.wait_fill(res)
 
+        pnl_note = ""
         if res.filled_qty > 0 and side == "sell" and pos:
-            self.risk.record_sell(pos, res.price, res.filled_qty)
+            pnl = self.risk.record_sell(pos, res.price, res.filled_qty)
+            pct = pnl / (pos.avg_price * res.filled_qty) if pos.avg_price else 0.0
+            pnl_note = (f" | 손익 {pnl_text(pnl, pct)} | 오늘 누적 "
+                        f"{signed_won(self.risk.realized_pnl)}")
 
         if res.status == "filled":
-            log.info("%s 체결 %s %d주 @ %s원 (%s)", kind, symbol, res.filled_qty,
-                     f"{res.price:,.0f}", reason)
-            self.notifier.send(f"[{kind}] {symbol} {res.filled_qty}주 @ {res.price:,.0f}원 ({reason})")
+            log.info("%s 체결 %s %d주 @ %s원 (%s)%s", kind, symbol, res.filled_qty,
+                     f"{res.price:,.0f}", reason, pnl_note)
+            self.notifier.send(f"[{kind}] {symbol} {res.filled_qty}주 @ {res.price:,.0f}원 "
+                               f"({reason}){pnl_note}")
         elif res.status in ("partial", "unfilled"):
             log.warning("%s 미체결 %s: %d/%d주 (주문번호 %s)", kind, symbol, res.filled_qty, qty,
                         res.order_id)
@@ -104,7 +115,8 @@ class TradingEngine:
         self._log_trade(dict(time=stamp, side=side, symbol=symbol, qty=qty,
                              filled_qty=res.filled_qty, price=round(res.price, 2),
                              status=res.status, reason=reason, order_id=res.order_id,
-                             message=res.message))
+                             message=res.message,
+                             pnl=round(pnl) if pnl_note else ""))
 
     # ---------- 한 사이클 ----------
     def _entered(self, today: dt.date) -> set[str]:
@@ -250,4 +262,4 @@ class TradingEngine:
                 break
             time.sleep(self.cfg.interval_sec)
         log.info("종료. 현금 %.0f, 보유 %s", self.broker.get_cash(), self.broker.get_positions())
-        self.notifier.send("자동매매 종료")
+        self.notifier.send(f"자동매매 종료 | 오늘 실현손익 {signed_won(self.risk.realized_pnl)}")

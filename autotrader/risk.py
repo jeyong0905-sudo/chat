@@ -6,6 +6,14 @@ import datetime as dt
 from .broker.base import Position
 from .config import RiskConfig
 
+FEE_RATE = 0.00015  # 매수·매도 수수료 (증권사마다 다름)
+TAX_RATE = 0.0018   # 매도 시 거래세
+
+
+def net_pnl(avg_price: float, sell_price: float, qty: int) -> float:
+    """수수료·세금을 뺀 실현손익. 이익이면 +, 손실이면 -."""
+    return (sell_price * (1 - FEE_RATE - TAX_RATE) - avg_price * (1 + FEE_RATE)) * qty
+
 
 class RiskManager:
     def __init__(self, cfg: RiskConfig):
@@ -47,6 +55,9 @@ class RiskManager:
         self._roll()
         self.orders_today += 1
 
-    def record_sell(self, pos: Position, price: float, qty: int) -> None:
+    def record_sell(self, pos: Position, price: float, qty: int) -> float:
+        """실현손익(수수료·세금 차감)을 누적하고 그 값을 돌려준다."""
         self._roll()
-        self.realized_pnl += (price - pos.avg_price) * qty
+        pnl = net_pnl(pos.avg_price, price, qty)
+        self.realized_pnl += pnl
+        return pnl

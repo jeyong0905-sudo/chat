@@ -102,6 +102,8 @@
 const token = new URLSearchParams(location.search).get("token") || "";
 const H = token ? { "X-Token": token } : {};
 const won = v => v == null || isNaN(v) ? "-" : Math.round(v).toLocaleString("ko-KR");
+const swon = v => v == null || v === "" || isNaN(v) ? "-"
+  : (Math.round(v) > 0 ? "+" : "") + Math.round(v).toLocaleString("ko-KR");
 const pct = v => v == null || isNaN(v) ? "-" : (v > 0 ? "+" : "") + (v * 100).toFixed(2) + "%";
 const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c =>
@@ -162,8 +164,8 @@ function render(s) {
   $("kpis").innerHTML =
     kpi("총 평가자산", won(s.equity) + "원", `시작 대비 <span class="${cls(ret)}">${pct(ret)}</span>`) +
     kpi("현금(예수금)", won(s.cash) + "원", `보유 ${s.positions.length}종목`) +
-    kpi("평가손익", won(unreal) + "원", "보유 종목 합계", cls(unreal)) +
-    kpi("오늘 실현손익", won(s.realized_pnl_today) + "원",
+    kpi("평가손익", swon(unreal) + "원", "보유 종목 합계 · 이익 + / 손실 −", cls(unreal)) +
+    kpi("오늘 실현손익", swon(s.realized_pnl_today) + "원",
         `주문 ${s.orders_today} / ${s.max_orders_per_day}회` +
         (buying ? "" : ' · <b class="up">매수 중지됨</b>'), cls(s.realized_pnl_today));
 
@@ -172,7 +174,7 @@ function render(s) {
   const pos = s.positions || [];
   $("positions").innerHTML = '<tr><th>종목</th><th>수량</th><th>평단</th><th>현재가</th><th>손익</th></tr>' +
     (pos.length ? pos.map(p => `<tr><td>${esc(p.symbol)}</td><td>${p.qty}</td><td>${won(p.avg_price)}</td>
-      <td>${won(p.price)}</td><td class="${cls(p.pnl)}">${won(p.pnl)}<br><small>${pct(p.pnl_pct)}</small></td></tr>`).join("")
+      <td>${won(p.price)}</td><td class="${cls(p.pnl)}">${swon(p.pnl)}<br><small>${pct(p.pnl_pct)}</small></td></tr>`).join("")
       : '<tr><td colspan="5" class="empty">보유 종목 없음</td></tr>');
 
   const sig = s.signals || {};
@@ -186,14 +188,14 @@ function renderTrades(rows) {
   const label = { buy: "매수", sell: "매도" };
   const st = { filled: "체결", partial: "부분체결", unfilled: "미체결", rejected: "실패",
                "dry-run": "모의(DRY)", submitted: "접수" };
-  $("trades").innerHTML = '<tr><th>시각</th><th>구분</th><th>종목</th><th>수량</th><th>가격</th><th>상태</th><th>사유</th></tr>' +
+  $("trades").innerHTML = '<tr><th>시각</th><th>구분</th><th>종목</th><th>수량</th><th>가격</th><th>손익</th><th>상태</th><th>사유</th></tr>' +
     (rows.length ? rows.slice(0, 50).map(r => `<tr>
       <td>${esc((r.time || "").replace("T", " ").slice(5, 19))}</td>
       <td class="${r.side === "buy" ? "up" : "down"}">${label[r.side] || esc(r.side)}</td>
       <td>${esc(r.symbol)}</td><td>${esc(r.filled_qty || r.qty)}${r.filled_qty && r.filled_qty !== r.qty ? "/" + esc(r.qty) : ""}</td>
-      <td>${won(+r.price)}</td><td class="status-${esc(r.status)}">${st[r.status] || esc(r.status || r.ok)}</td>
+      <td>${won(+r.price)}</td><td class="${cls(+r.pnl)}">${r.pnl === "" || r.pnl == null ? "" : swon(+r.pnl)}</td><td class="status-${esc(r.status)}">${st[r.status] || esc(r.status || r.ok)}</td>
       <td class="note">${esc(r.reason)}${r.message ? " · " + esc(r.message) : ""}</td></tr>`).join("")
-      : '<tr><td colspan="7" class="empty">아직 주문 없음</td></tr>');
+      : '<tr><td colspan="8" class="empty">아직 주문 없음</td></tr>');
 }
 
 async function refresh() {
